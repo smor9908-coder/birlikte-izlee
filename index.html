@@ -210,7 +210,7 @@
                     
                     <!-- YouTube Player Container -->
                     <div id="yt-player-wrapper" class="w-full h-full">
-                        <iframe id="yt-iframe" class="w-full h-full" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>
+                        <iframe id="yt-iframe" class="w-full h-full" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
                     </div>
 
                     <!-- Yerel Video / Sekme Paylaşımı Player -->
@@ -430,11 +430,8 @@
         function setYouTubeIframe(videoId) {
             const iframe = document.getElementById('yt-iframe');
             if (!iframe) return;
-            const originParam = (window.location.origin && window.location.origin !== 'null')
-                ? `&origin=${encodeURIComponent(window.location.origin)}`
-                : '';
             iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
-            iframe.src = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=0&rel=0&modestbranding=1&playsinline=1${originParam}`;
+            iframe.src = `https://www.youtube.com/embed/${videoId}?autoplay=0&rel=0&playsinline=1`;
         }
 
         // Sayfa açılışında iframe'i hemen yükle
