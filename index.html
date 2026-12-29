@@ -3,6 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="referrer" content="strict-origin-when-cross-origin">
     <title>Birlikte İzle – Senkronize Sinema & Canlı Sohbet</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
@@ -209,7 +210,7 @@
                     
                     <!-- YouTube Player Container -->
                     <div id="yt-player-wrapper" class="w-full h-full">
-                        <div id="yt-player"></div>
+                        <iframe id="yt-iframe" class="w-full h-full" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
                     </div>
 
                     <!-- Yerel Video / Sekme Paylaşımı Player -->
@@ -226,10 +227,13 @@
                 </div>
 
                 <!-- Alt Bilgi & Hızlı Kontroller (Sesli/Görüntülü Arama Ön İzleme Alanı) -->
-                <div id="media-streams-bar" class="hidden flex flex-wrap gap-3 p-3 bg-cinema-panel border border-cinema-border rounded-2xl">
+                <div id="media-streams-bar" class="hidden flex flex-wrap items-center gap-3 p-3 bg-cinema-panel border border-cinema-border rounded-2xl">
                     <div class="relative w-36 h-24 rounded-xl overflow-hidden bg-black border border-cinema-border">
                         <video id="local-cam" autoplay muted playsinline class="w-full h-full object-cover"></video>
                         <span class="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 text-[10px] font-medium bg-black/60 text-white rounded">Sen</span>
+                        <button id="force-close-cam-btn" type="button" title="Kamerayı Kapat" class="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-rose-600/90 hover:bg-rose-500 text-white flex items-center justify-center shadow-md cursor-pointer">
+                            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                        </button>
                     </div>
                     <div id="remote-cam-container" class="hidden relative w-36 h-24 rounded-xl overflow-hidden bg-black border border-rose-500/40">
                         <video id="remote-cam" autoplay playsinline class="w-full h-full object-cover"></video>
@@ -251,7 +255,7 @@
                         </div>
                         <div class="min-w-0">
                             <h2 class="text-sm font-bold text-white truncate">Canlı Sohbet</h2>
-                            <p id="presence-text" class="text-[11px] font-medium text-emerald-400 truncate">Sen ve Sevgilin odada</p>
+                            <p id="presence-text" class="text-[11px] font-medium text-emerald-400 truncate">Sen ve arkadaşın odada</p>
                         </div>
                     </div>
 
@@ -346,6 +350,8 @@
             conn: null,
             mediaCall: null,
             localStream: null,
+            isMicOn: false,
+            isCamOn: false,
             isHost: false,
             activeMode: 'youtube', // 'youtube', 'local', 'screen'
             ytPlayer: null,
@@ -424,34 +430,20 @@
         }
 
         // === YOUTUBE PLAYER BAŞLATMA ===
+        function setYouTubeIframe(videoId) {
+            const iframe = document.getElementById('yt-iframe');
+            if (!iframe) return;
+            iframe.src = `https://www.youtube.com/embed/${videoId}?autoplay=0&rel=0&modestbranding=1&playsinline=1&enablejsapi=1`;
+        }
+
         window.onYouTubeIframeAPIReady = function() {
-            state.ytPlayer = new YT.Player('yt-player', {
-                height: '100%',
-                width: '100%',
-                videoId: state.currentVideoId,
-                playerVars: {
-                    autoplay: 0,
-                    rel: 0,
-                    modestbranding: 1,
-                    playsinline: 1
-                },
-                events: {
-                    onReady: () => {
-                        state.ytReady = true;
-                        if (state.isMuted) state.ytPlayer.mute();
-                    },
-                    onStateChange: (event) => {
-                        if (state.isRemoteAction || state.activeMode !== 'youtube') return;
-                        const time = state.ytPlayer.getCurrentTime();
-                        if (event.data === YT.PlayerState.PLAYING) {
-                            sendData({ type: 'sync', action: 'play', time, videoId: state.currentVideoId });
-                        } else if (event.data === YT.PlayerState.PAUSED) {
-                            sendData({ type: 'sync', action: 'pause', time });
-                        }
-                    }
-                }
-            });
+            // Doğrudan iframe kullanıldığı için Hata 153 oluşmaz
+            state.ytReady = true;
+            setYouTubeIframe(state.currentVideoId);
         };
+
+        // Sayfa açılışında iframe'i hemen yükle
+        setYouTubeIframe(state.currentVideoId);
 
         // === VİDEO YÜKLEME ===
         function loadVideoFromUrl(url, broadcast = true) {
@@ -462,11 +454,7 @@
                 ytWrapper.classList.remove('hidden');
                 nativePlayer.classList.add('hidden');
                 nativePlayer.pause();
-                if (state.ytReady && state.ytPlayer) {
-                    state.isRemoteAction = true;
-                    state.ytPlayer.loadVideoById(ytId);
-                    setTimeout(() => { state.isRemoteAction = false; }, 600);
-                }
+                setYouTubeIframe(ytId);
                 setActiveTab('youtube');
                 if (broadcast) {
                     addSystemMessage('Sen yeni bir YouTube videosu açtın.');
@@ -478,7 +466,8 @@
                 state.activeMode = 'local';
                 ytWrapper.classList.add('hidden');
                 nativePlayer.classList.remove('hidden');
-                if (state.ytReady && state.ytPlayer) state.ytPlayer.pauseVideo();
+                const iframe = document.getElementById('yt-iframe');
+                if (iframe) iframe.src = '';
                 nativePlayer.src = url;
                 nativePlayer.play().catch(() => {});
                 if (broadcast) {
@@ -509,12 +498,12 @@
             if (status === 'connected') {
                 statusDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
                 statusText.textContent = 'Bağlı:';
-                presenceText.textContent = 'Sen ve Sevgilin odada (Canlı)';
+                presenceText.textContent = 'Sen ve arkadaşın odada (Canlı)';
                 presenceText.className = 'text-[11px] font-medium text-emerald-400 truncate';
             } else if (status === 'waiting') {
                 statusDot.className = 'w-2 h-2 rounded-full bg-amber-400 status-pulse';
                 statusText.textContent = 'Hazır:';
-                presenceText.textContent = 'Partnerinin katılması bekleniyor...';
+                presenceText.textContent = 'Arkadaşının katılması bekleniyor...';
                 presenceText.className = 'text-[11px] font-medium text-amber-400 truncate';
             } else {
                 statusDot.className = 'w-2 h-2 rounded-full bg-rose-400';
@@ -525,6 +514,34 @@
 
         function sanitizePeerId(code) {
             return 'birlikte-izle-room-' + code.toUpperCase().replace(/[^A-Z0-9-]/g, '');
+        }
+
+        function sendData(payload) {
+            if (state.conn && state.conn.open) {
+                try {
+                    state.conn.send(payload);
+                } catch (e) {
+                    console.warn('Veri gönderilemedi:', e);
+                }
+            }
+        }
+
+        function setupDataConnection(conn) {
+            state.conn = conn;
+            conn.on('open', () => {
+                updateConnectionUI('connected');
+                addSystemMessage('Partnerin odaya bağlandı! İyi seyirler.');
+            });
+            conn.on('data', (data) => {
+                handleIncomingData(data);
+            });
+            conn.on('close', () => {
+                updateConnectionUI('waiting');
+                addSystemMessage('Partnerin bağlantısı koptu.');
+            });
+            conn.on('error', (err) => {
+                console.warn('Veri bağlantısı hatası:', err);
+            });
         }
 
         function initPeerRoom(code) {
@@ -569,89 +586,169 @@
                     } else if (err.name === 'SecurityError' || (err.message && err.message.includes('not allowed'))) {
                         addSystemMessage(`${state.roomCode} odası önizleme modunda (Canlı bağlantı GitHub Pages'te aktif olur).`);
                     } else {
-                        console.warn('PeerJS uyarı:', err);
+                        console.warn('PeerJS hatası:', err);
+                        updateConnectionUI('error');
                     }
                 });
             } catch (err) {
-                // Canvas / iframe sandbox WebSocket engelini yakala
-                console.info('WebSocket önizleme ortamında engellendi; yerel mod aktif.');
-                addSystemMessage(`${state.roomCode} odası önizleme modunda açıldı. Gerçek zamanlı bağlantı için dosyayı GitHub Pages'e yükleyin.`);
+                console.warn('PeerJS başlatılamadı (önizleme modu):', err);
+                addSystemMessage(`${state.roomCode} odası önizleme modunda (Canlı bağlantı GitHub Pages'te aktif olur).`);
             }
         }
 
         function joinExistingRoom(hostId) {
             try {
-                const clientPeer = new Peer();
-                state.peer = clientPeer;
+                const guestPeer = new Peer();
+                state.peer = guestPeer;
                 state.isHost = false;
 
-                clientPeer.on('open', () => {
-                    const conn = clientPeer.connect(hostId, { reliable: true });
+                guestPeer.on('open', () => {
+                    const conn = guestPeer.connect(hostId, { reliable: true });
                     setupDataConnection(conn);
                 });
 
-                clientPeer.on('call', (call) => {
+                guestPeer.on('call', (call) => {
                     handleIncomingCall(call);
                 });
 
-                clientPeer.on('error', (err) => {
-                    console.warn('Bağlantı hatası:', err);
+                guestPeer.on('error', (err) => {
+                    console.warn('Misafir bağlantı hatası:', err);
                     updateConnectionUI('error');
                 });
             } catch (err) {
-                console.info('Misafir bağlantısı önizleme ortamında devre dışı.');
-                updateConnectionUI('waiting');
+                console.warn('Odaya katılma hatası:', err);
             }
         }
 
         function handleIncomingData(data) {
-            if (!data || !data.type) return;
+            if (!data || typeof data !== 'object') return;
 
             if (data.type === 'chat') {
                 addChatMessage(data.text, false);
             } else if (data.type === 'system') {
                 addSystemMessage(data.text);
             } else if (data.type === 'video') {
-                videoUrlInput.value = data.url;
                 loadVideoFromUrl(data.url, false);
             } else if (data.type === 'sync') {
                 state.isRemoteAction = true;
                 if (state.activeMode === 'youtube' && state.ytReady && state.ytPlayer) {
-                    const diff = Math.abs(state.ytPlayer.getCurrentTime() - data.time);
-                    if (diff > 1.5) state.ytPlayer.seekTo(data.time, true);
-                    if (data.action === 'play') state.ytPlayer.playVideo();
-                    if (data.action === 'pause') state.ytPlayer.pauseVideo();
-                } else {
-                    const diff = Math.abs(nativePlayer.currentTime - data.time);
-                    if (diff > 1.5) nativePlayer.currentTime = data.time;
+                    if (data.action === 'play') {
+                        if (typeof data.time === 'number' && Math.abs(state.ytPlayer.getCurrentTime() - data.time) > 2) {
+                            state.ytPlayer.seekTo(data.time, true);
+                        }
+                        state.ytPlayer.playVideo();
+                    } else if (data.action === 'pause') {
+                        state.ytPlayer.pauseVideo();
+                    }
+                } else if (state.activeMode === 'local') {
+                    if (typeof data.time === 'number' && Math.abs(nativePlayer.currentTime - data.time) > 1.5) {
+                        nativePlayer.currentTime = data.time;
+                    }
                     if (data.action === 'play') nativePlayer.play().catch(() => {});
-                    if (data.action === 'pause') nativePlayer.pause();
+                    else if (data.action === 'pause') nativePlayer.pause();
                 }
-                setTimeout(() => { state.isRemoteAction = false; }, 500);
+                setTimeout(() => { state.isRemoteAction = false; }, 400);
             }
         }
 
-        // === SESLİ / KAMERALI SOHBET ===
+        // === SESLİ / KAMERALI SOHBET (AÇ / KAPA TOGGLE) ===
+        function updateMediaButtons() {
+            const voiceBtn = document.getElementById('voice-call-btn');
+            const videoBtn = document.getElementById('video-call-btn');
+
+            if (state.isMicOn) {
+                voiceBtn.className = 'flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/50 text-xs font-medium text-emerald-300 transition-all';
+            } else {
+                voiceBtn.className = 'flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-cinema-card hover:bg-slate-800 border border-cinema-border text-xs font-medium text-slate-200 transition-all';
+            }
+
+            if (state.isCamOn) {
+                videoBtn.className = 'flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/50 text-xs font-medium text-rose-300 transition-all';
+            } else {
+                videoBtn.className = 'flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-cinema-card hover:bg-slate-800 border border-cinema-border text-xs font-medium text-slate-200 transition-all';
+            }
+        }
+
+        function stopLocalMedia() {
+            const localCam = document.getElementById('local-cam');
+            if (localCam && localCam.srcObject) {
+                try {
+                    localCam.srcObject.getTracks().forEach(t => {
+                        t.stop();
+                        t.enabled = false;
+                    });
+                } catch (e) {}
+                localCam.srcObject = null;
+            }
+            if (state.localStream) {
+                try {
+                    state.localStream.getTracks().forEach(t => {
+                        t.stop();
+                        t.enabled = false;
+                    });
+                } catch (e) {}
+                state.localStream = null;
+            }
+            if (state.mediaCall) {
+                try { state.mediaCall.close(); } catch (e) {}
+                state.mediaCall = null;
+            }
+
+            const remoteContainer = document.getElementById('remote-cam-container');
+            if (remoteContainer && remoteContainer.classList.contains('hidden')) {
+                document.getElementById('media-streams-bar').classList.add('hidden');
+            }
+            state.isMicOn = false;
+            state.isCamOn = false;
+            updateMediaButtons();
+        }
+
         async function startMediaCall(withVideo = false) {
+            // Eğer aynı buton zaten açıksa kesin olarak kapat
+            if (withVideo && state.isCamOn) {
+                stopLocalMedia();
+                addSystemMessage('Sen kamerayı kapattın.');
+                sendData({ type: 'system', text: 'Partnerin kamerayı kapattı.' });
+                showToast('Kamera kapatıldı.', 'info');
+                return;
+            }
+            if (!withVideo && state.isMicOn && !state.isCamOn) {
+                stopLocalMedia();
+                addSystemMessage('Sen sesli sohbeti kapattın.');
+                sendData({ type: 'system', text: 'Partnerin sesli sohbeti kapattı.' });
+                showToast('Sesli sohbet kapatıldı.', 'info');
+                return;
+            }
+
             try {
-                if (state.localStream) {
-                    state.localStream.getTracks().forEach(t => t.stop());
-                }
-                state.localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: withVideo });
+                // Önceki yayını tamamen temizle (cihaz meşgul hatasını önler)
+                stopLocalMedia();
+
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: withVideo });
+                state.localStream = stream;
+                state.isMicOn = true;
+                state.isCamOn = withVideo;
+                updateMediaButtons();
+
                 const bar = document.getElementById('media-streams-bar');
                 const localCam = document.getElementById('local-cam');
                 bar.classList.remove('hidden');
-                localCam.srcObject = state.localStream;
+                localCam.srcObject = stream;
 
                 addSystemMessage(withVideo ? 'Sen kameralı sohbeti açtın.' : 'Sen sesli sohbeti açtın.');
                 sendData({ type: 'system', text: withVideo ? 'Partnerin kameralı sohbeti açtı.' : 'Partnerin sesli sohbeti açtı.' });
 
-                if (state.conn && state.conn.peer) {
-                    const call = state.peer.call(state.conn.peer, state.localStream);
+                if (state.conn && state.conn.peer && state.peer) {
+                    const call = state.peer.call(state.conn.peer, stream);
                     setupCallListeners(call);
                 }
             } catch (err) {
-                showToast('Mikrofon/Kamera izni alınamadı.', 'error');
+                console.error('Medya hatası:', err);
+                stopLocalMedia();
+                const errMsg = err && err.name === 'NotReadableError'
+                    ? 'Kamera/Mikrofon başka bir uygulama tarafından kullanılıyor.'
+                    : 'Mikrofon/Kamera izni alınamadı.';
+                showToast(errMsg, 'error');
             }
         }
 
@@ -765,10 +862,11 @@
         // Sesli & Kamera Butonları
         document.getElementById('voice-call-btn').addEventListener('click', () => startMediaCall(false));
         document.getElementById('video-call-btn').addEventListener('click', () => startMediaCall(true));
-
-        // Sinema Modu
-        document.getElementById('cinema-mode-btn').addEventListener('click', () => {
-            document.body.classList.toggle('cinema-mode');
+        document.getElementById('force-close-cam-btn').addEventListener('click', () => {
+            stopLocalMedia();
+            addSystemMessage('Sen kamerayı/mikrofonu kapattın.');
+            sendData({ type: 'system', text: 'Partnerin kamerayı/mikrofonu kapattı.' });
+            showToast('Kamera kapatıldı.', 'info');
         });
 
         // Sohbet Aç/Kapa
