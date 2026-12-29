@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="tr" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Birlikte İzle – Senkronize Sinema & Canlı Sohbet</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- PeerJS (WebRTC Gerçek Zamanlı Bağlantı) -->
+    <script src="https://unpkg.com/peerjs@1.5.2/dist/peerjs.min.js"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        cinema: {
+                            bg: '#0b0c15',
+                            panel: '#121520',
+                            card: '#1a1e2e',
+                            border: '#262b40',
+                            pink: '#f43f5e',
+                            pinkHover: '#e11d48',
+                            orange: '#f97316',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            background-color: #0b0c15;
+            background-image: 
+                radial-gradient(at 0% 0%, rgba(244, 63, 94, 0.08) 0px, transparent 50%),
+                radial-gradient(at 100% 0%, rgba(56, 189, 248, 0.05) 0px, transparent 50%);
+            color: #e2e8f0;
+            font-family: 'Inter', sans-serif;
+        }
+        /* Özel scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #262b40;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #3b4260;
+        }
+        .video-wrapper {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 16 / 9;
+            background: #000;
+            border-radius: 1rem;
+            overflow: hidden;
+        }
+        .video-wrapper iframe,
+        .video-wrapper video {
+            width: 100%;
+            height: 100%;
+            border: 0;
+            object-fit: contain;
+        }
+        .cinema-mode #chat-panel {
+            display: none !important;
+        }
+        .cinema-mode #main-grid {
+            grid-template-columns: 1fr !important;
+        }
+        .cinema-mode #player-container {
+            max-width: 1400px;
+            margin: 0 auto;
+            width: 100%;
+        }
+        /* Pulse animasyonu bağlantı durumu için */
+        @keyframes soft-pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
+        .status-pulse {
+            animation: soft-pulse 2s infinite;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-rose-500/30 selection:text-rose-200">
+
+    <!-- ÜST BAR (HEADER) -->
+    <header class="sticky top-0 z-40 border-b border-cinema-border/80 bg-[#0b0c15]/90 backdrop-blur-md">
+        <div class="max-w-[1600px] mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+            
+            <!-- Sol: Logo & Başlık -->
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-orange-500 to-rose-500 flex items-center justify-center shadow-lg shadow-orange-500/20 shrink-0">
+                    <i data-lucide="clapperboard" class="w-5 h-5 text-white"></i>
+                </div>
+                <div>
+                    <h1 class="text-base sm:text-lg font-bold tracking-tight text-white leading-tight">Birlikte İzle</h1>
+                    <p class="text-[11px] sm:text-xs text-slate-400">Senkronize Sinema & Canlı Sohbet</p>
+                </div>
+            </div>
+
+            <!-- Sağ: Oda Durumu & Kontrol Butonları -->
+            <div class="flex flex-wrap items-center gap-2">
+                <!-- Oda Kodu Göstergesi -->
+                <div class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-cinema-card border border-cinema-border text-xs sm:text-sm">
+                    <span id="status-dot" class="w-2 h-2 rounded-full bg-amber-400 status-pulse"></span>
+                    <span id="status-text" class="text-slate-400 hidden sm:inline">Hazır:</span>
+                    <span id="room-code-display" class="font-bold tracking-wider text-white">CINE-2027</span>
+                    <button id="copy-room-btn" title="Oda kodunu kopyala" class="ml-1 text-slate-400 hover:text-white transition-colors p-0.5">
+                        <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                    </button>
+                </div>
+
+                <!-- Oda Değiştir -->
+                <button id="change-room-btn" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-xs sm:text-sm font-medium transition-all">
+                    <i data-lucide="users" class="w-3.5 h-3.5"></i>
+                    <span>Oda Değiştir</span>
+                </button>
+
+                <!-- Sohbet Aç/Kapa -->
+                <button id="toggle-chat-btn" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs sm:text-sm font-medium transition-all">
+                    <i data-lucide="message-square" class="w-3.5 h-3.5"></i>
+                    <span>Sohbet</span>
+                </button>
+
+                <!-- Sinema Modu -->
+                <button id="cinema-mode-btn" class="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-cinema-card hover:bg-slate-800 border border-cinema-border text-slate-200 text-xs sm:text-sm font-medium transition-all">
+                    <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i>
+                    <span>Sinema Modu</span>
+                </button>
+
+                <!-- Ses Kapat/Aç -->
+                <button id="mute-all-btn" title="Sesi Aç/Kapat" class="p-2 rounded-full bg-cinema-card hover:bg-slate-800 border border-cinema-border text-slate-300 hover:text-white transition-all">
+                    <i data-lucide="volume-2" id="mute-icon" class="w-4 h-4"></i>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- ANA İÇERİK -->
+    <main class="flex-1 max-w-[1600px] w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 flex flex-col gap-4">
+        
+        <!-- ORTA ÜST ARAÇ ÇUBUĞU (KAYNAK SEÇİCİ & LİNK GİRİŞİ) -->
+        <section class="bg-cinema-panel/90 border border-cinema-border rounded-2xl p-2.5 sm:p-3 flex flex-col xl:flex-row items-stretch xl:items-center justify-between gap-3 shadow-xl">
+            
+            <!-- Kaynak Sekmeleri -->
+            <div class="flex flex-wrap items-center gap-2">
+                <button data-tab="demo" class="tab-btn flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all bg-cinema-card text-slate-300 hover:text-white hover:bg-slate-800 border border-cinema-border/60">
+                    <i data-lucide="sparkles" class="w-4 h-4"></i>
+                    <span>Demo Sinema</span>
+                </button>
+
+                <label for="local-file-input" class="tab-btn cursor-pointer flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all bg-cinema-card text-slate-300 hover:text-white hover:bg-slate-800 border border-cinema-border/60" data-tab="local">
+                    <i data-lucide="folder" class="w-4 h-4"></i>
+                    <span>Cihazdan Film Seç</span>
+                </label>
+                <input id="local-file-input" type="file" accept="video/*" class="hidden">
+
+                <button data-tab="youtube" class="tab-btn active flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all bg-gradient-to-r from-rose-500 to-pink-500 text-white shadow-lg shadow-rose-500/25 border border-rose-400/50">
+                    <i data-lucide="link" class="w-4 h-4"></i>
+                    <span>YouTube / Video Linki</span>
+                </button>
+
+                <button data-tab="screen" id="share-screen-btn" class="tab-btn flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all bg-cinema-card text-slate-300 hover:text-white hover:bg-slate-800 border border-cinema-border/60">
+                    <i data-lucide="monitor-up" class="w-4 h-4"></i>
+                    <span>Sekme Paylaş</span>
+                </button>
+            </div>
+
+            <!-- Sağ: Video Linki Girişi & Yükle Butonu -->
+            <form id="video-url-form" class="flex items-center gap-2 w-full xl:w-auto xl:min-w-[440px]">
+                <input 
+                    id="video-url-input" 
+                    type="text" 
+                    value="https://youtu.be/ZDoLID8feBU?si=RJPZtX7MpAU9Det2"
+                    placeholder="YouTube veya doğrudan MP4 video linki yapıştırın..." 
+                    class="flex-1 bg-[#0b0c15] border border-cinema-border focus:border-rose-500/70 rounded-xl px-4 py-2 text-xs sm:text-sm text-white placeholder-slate-500 outline-none transition-colors"
+                >
+                <button 
+                    type="submit" 
+                    class="px-5 py-2 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white text-xs sm:text-sm font-semibold shadow-lg shadow-rose-500/20 transition-all shrink-0 cursor-pointer"
+                >
+                    Yükle
+                </button>
+            </form>
+        </section>
+
+        <!-- ANA IZGARA: SOL VİDEO OYNATICI + SAĞ SOHBET PANELİ -->
+        <div id="main-grid" class="grid grid-cols-1 lg:grid-cols-[1fr_360px] gap-4 flex-1 items-start">
+            
+            <!-- SOL: VİDEO OYNATICI -->
+            <section id="player-container" class="flex flex-col gap-3">
+                <div class="video-wrapper border border-cinema-border shadow-2xl shadow-black/50">
+                    
+                    <!-- YouTube Player Container -->
+                    <div id="yt-player-wrapper" class="w-full h-full">
+                        <div id="yt-player"></div>
+                    </div>
+
+                    <!-- Yerel Video / Sekme Paylaşımı Player -->
+                    <video id="native-player" class="hidden w-full h-full bg-black" controls playsinline></video>
+
+                    <!-- Yükleniyor / Boş Durum Katmanı -->
+                    <div id="player-overlay" class="hidden absolute inset-0 bg-[#0b0c15]/90 flex flex-col items-center justify-center p-6 text-center z-10">
+                        <div class="w-16 h-16 rounded-2xl bg-cinema-card border border-cinema-border flex items-center justify-center mb-4">
+                            <i data-lucide="film" class="w-8 h-8 text-rose-500"></i>
+                        </div>
+                        <h3 class="text-lg font-semibold text-white mb-1">Film Başlatmaya Hazır</h3>
+                        <p class="text-sm text-slate-400 max-w-md">Yukarıdan bir YouTube linki yükleyebilir, cihazından video seçebilir veya ekranını paylaşabilirsin.</p>
+                    </div>
+                </div>
+
+                <!-- Alt Bilgi & Hızlı Kontroller (Sesli/Görüntülü Arama Ön İzleme Alanı) -->
+                <div id="media-streams-bar" class="hidden flex flex-wrap gap-3 p-3 bg-cinema-panel border border-cinema-border rounded-2xl">
+                    <div class="relative w-36 h-24 rounded-xl overflow-hidden bg-black border border-cinema-border">
+                        <video id="local-cam" autoplay muted playsinline class="w-full h-full object-cover"></video>
+                        <span class="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 text-[10px] font-medium bg-black/60 text-white rounded">Sen</span>
+                    </div>
+                    <div id="remote-cam-container" class="hidden relative w-36 h-24 rounded-xl overflow-hidden bg-black border border-rose-500/40">
+                        <video id="remote-cam" autoplay playsinline class="w-full h-full object-cover"></video>
+                        <span class="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 text-[10px] font-medium bg-rose-500/80 text-white rounded">Partnerin</span>
+                    </div>
+                </div>
+            </section>
+
+            <!-- SAĞ: CANLI SOHBET PANELİ -->
+            <aside id="chat-panel" class="bg-cinema-panel border border-cinema-border rounded-2xl flex flex-col h-[520px] lg:h-[calc(100vh-205px)] lg:min-h-[460px] shadow-2xl overflow-hidden">
+                
+                <!-- Sohbet Üst Başlık -->
+                <div class="p-3.5 border-b border-cinema-border flex items-center justify-between gap-2 bg-cinema-card/40">
+                    <div class="flex items-center gap-2.5 min-w-0">
+                        <!-- İki Avatar -->
+                        <div class="flex -space-x-2 shrink-0">
+                            <div class="w-8 h-8 rounded-full bg-rose-500 border-2 border-cinema-panel flex items-center justify-center text-xs font-bold text-white">S</div>
+                            <div class="w-8 h-8 rounded-full bg-amber-400 border-2 border-cinema-panel flex items-center justify-center text-xs font-bold text-slate-900">S</div>
+                        </div>
+                        <div class="min-w-0">
+                            <h2 class="text-sm font-bold text-white truncate">Canlı Sohbet</h2>
+                            <p id="presence-text" class="text-[11px] font-medium text-emerald-400 truncate">Sen ve Sevgilin odada</p>
+                        </div>
+                    </div>
+
+                    <!-- Sesli, Kamera ve Temizle Butonları -->
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <button id="voice-call-btn" title="Sesli Sohbet" class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-cinema-card hover:bg-slate-800 border border-cinema-border text-xs font-medium text-slate-200 transition-all">
+                            <i data-lucide="mic" class="w-3.5 h-3.5"></i>
+                            <span class="hidden sm:inline">Sesli</span>
+                        </button>
+                        <button id="video-call-btn" title="Kamera" class="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-cinema-card hover:bg-slate-800 border border-cinema-border text-xs font-medium text-slate-200 transition-all">
+                            <i data-lucide="video" class="w-3.5 h-3.5"></i>
+                            <span class="hidden sm:inline">Kamera</span>
+                        </button>
+                        <button id="clear-chat-btn" title="Sohbeti Temizle" class="p-1.5 rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 transition-colors">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Mesaj Akış Alanı -->
+                <div id="chat-messages" class="flex-1 overflow-y-auto p-3.5 space-y-2.5">
+                    <!-- Sistem mesajları JS ile buraya eklenecek -->
+                </div>
+
+                <!-- Alt: Mesaj Yazma Kutusu -->
+                <form id="chat-form" class="p-3 border-t border-cinema-border bg-cinema-card/30 flex items-center gap-2">
+                    <input 
+                        id="chat-input" 
+                        type="text" 
+                        placeholder="Bir mesaj yaz..." 
+                        autocomplete="off"
+                        class="flex-1 bg-[#0b0c15] border border-cinema-border focus:border-rose-500/60 rounded-xl px-3.5 py-2 text-sm text-white placeholder-slate-500 outline-none transition-colors"
+                    >
+                    <button 
+                        type="submit" 
+                        class="p-2.5 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white shadow-md shadow-rose-500/20 transition-all shrink-0 cursor-pointer"
+                        title="Gönder"
+                    >
+                        <i data-lucide="send" class="w-4 h-4"></i>
+                    </button>
+                </form>
+            </aside>
+        </div>
+    </main>
+
+    <!-- ODA DEĞİŞTİR / OLUŞTUR MODALI -->
+    <div id="room-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-cinema-panel border border-cinema-border rounded-2xl max-w-md w-full p-6 shadow-2xl">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-lg font-bold text-white flex items-center gap-2">
+                    <i data-lucide="users" class="w-5 h-5 text-rose-500"></i>
+                    Oda Değiştir veya Katıl
+                </h3>
+                <button id="close-room-modal" class="text-slate-400 hover:text-white p-1">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <p class="text-xs sm:text-sm text-slate-400 mb-4">
+                Aynı oda kodunu giren iki cihaz otomatik olarak birbirine bağlanır. Kendi odanı kurup kodu partnerine gönderebilirsin.
+            </p>
+            <div class="space-y-3">
+                <div>
+                    <label class="block text-xs font-medium text-slate-300 mb-1.5">Oda Kodu</label>
+                    <input id="modal-room-input" type="text" placeholder="Örn: CINE-2027" class="w-full bg-[#0b0c15] border border-cinema-border focus:border-rose-500 rounded-xl px-4 py-2.5 text-white uppercase tracking-wider font-semibold outline-none">
+                </div>
+                <div class="flex gap-2 pt-2">
+                    <button id="create-random-room-btn" class="flex-1 py-2.5 rounded-xl bg-cinema-card hover:bg-slate-800 border border-cinema-border text-sm font-medium text-slate-200 transition-all">
+                        Rastgele Oda
+                    </button>
+                    <button id="join-room-confirm-btn" class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-sm font-semibold text-white shadow-lg shadow-rose-500/20 transition-all">
+                        Odaya Bağlan
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- BİLDİRİM TOAST KUTUSU (alert yerine) -->
+    <div id="toast-container" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- YouTube IFrame API -->
+    <script src="https://www.youtube.com/iframe_api"></script>
+
+    <script>
+        // İkonları başlat
+        lucide.createIcons();
+
+        // === UYGULAMA DURUMU ===
+        const state = {
+            roomCode: new URLSearchParams(window.location.search).get('room') || 'CINE-2027',
+            peer: null,
+            conn: null,
+            mediaCall: null,
+            localStream: null,
+            isHost: false,
+            activeMode: 'youtube', // 'youtube', 'local', 'screen'
+            ytPlayer: null,
+            ytReady: false,
+            currentVideoId: 'ZDoLID8feBU',
+            isRemoteAction: false,
+            isMuted: false
+        };
+
+        // DOM Elemanları
+        const roomCodeDisplay = document.getElementById('room-code-display');
+        const statusDot = document.getElementById('status-dot');
+        const statusText = document.getElementById('status-text');
+        const chatMessages = document.getElementById('chat-messages');
+        const chatForm = document.getElementById('chat-form');
+        const chatInput = document.getElementById('chat-input');
+        const videoUrlForm = document.getElementById('video-url-form');
+        const videoUrlInput = document.getElementById('video-url-input');
+        const ytWrapper = document.getElementById('yt-player-wrapper');
+        const nativePlayer = document.getElementById('native-player');
+        const roomModal = document.getElementById('room-modal');
+        const modalRoomInput = document.getElementById('modal-room-input');
+        const presenceText = document.getElementById('presence-text');
+
+        // === TOAST BİLDİRİMİ ===
+        function showToast(msg, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const el = document.createElement('div');
+            const bg = type === 'success' ? 'bg-emerald-600/95 border-emerald-400/50' 
+                     : type === 'error' ? 'bg-rose-600/95 border-rose-400/50' 
+                     : 'bg-cinema-card/95 border-cinema-border';
+            el.className = `px-4 py-2 rounded-full border text-xs sm:text-sm font-medium text-white shadow-xl backdrop-blur-md transition-all duration-300 ${bg}`;
+            el.textContent = msg;
+            container.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                setTimeout(() => el.remove(), 300);
+            }, 2600);
+        }
+
+        // === SOHBET MESAJI EKLEME ===
+        function addSystemMessage(text) {
+            const div = document.createElement('div');
+            div.className = 'flex justify-center';
+            div.innerHTML = `<span class="px-3.5 py-1.5 rounded-2xl bg-cinema-card/80 border border-cinema-border/60 text-[11px] sm:text-xs text-slate-300 text-center max-w-[92%] leading-relaxed">${escapeHtml(text)}</span>`;
+            chatMessages.appendChild(div);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+
+        function addChatMessage(text, isSelf = true) {
+            const wrapper = document.createElement('div');
+            wrapper.className = `flex flex-col ${isSelf ? 'items-end' : 'items-start'}`;
+            const time = new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+            wrapper.innerHTML = `
+                <div class="px-3.5 py-2 rounded-2xl text-xs sm:text-sm max-w-[85%] break-words ${
+                    isSelf 
+                        ? 'bg-gradient-to-r from-rose-500 to-pink-500 text-white rounded-br-sm' 
+                        : 'bg-cinema-card border border-cinema-border text-slate-100 rounded-bl-sm'
+                }">${escapeHtml(text)}</div>
+                <span class="text-[10px] text-slate-500 mt-1 px-1">${isSelf ? 'Sen' : 'Partnerin'} • ${time}</span>
+            `;
+            chatMessages.appendChild(wrapper);
+            chatMessages.scrollTop = chatMessages.scrollHeight;
+        }
+
+        function escapeHtml(str) {
+            return str.replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+        }
+
+        // === YOUTUBE ID AYRIŞTIRMA ===
+        function extractYouTubeId(url) {
+            if (!url) return null;
+            const regExp = /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/;
+            const match = url.match(regExp);
+            return match ? match[1] : null;
+        }
+
+        // === YOUTUBE PLAYER BAŞLATMA ===
+        window.onYouTubeIframeAPIReady = function() {
+            state.ytPlayer = new YT.Player('yt-player', {
+                height: '100%',
+                width: '100%',
+                videoId: state.currentVideoId,
+                playerVars: {
+                    autoplay: 0,
+                    rel: 0,
+                    modestbranding: 1,
+                    playsinline: 1
+                },
+                events: {
+                    onReady: () => {
+                        state.ytReady = true;
+                        if (state.isMuted) state.ytPlayer.mute();
+                    },
+                    onStateChange: (event) => {
+                        if (state.isRemoteAction || state.activeMode !== 'youtube') return;
+                        const time = state.ytPlayer.getCurrentTime();
+                        if (event.data === YT.PlayerState.PLAYING) {
+                            sendData({ type: 'sync', action: 'play', time, videoId: state.currentVideoId });
+                        } else if (event.data === YT.PlayerState.PAUSED) {
+                            sendData({ type: 'sync', action: 'pause', time });
+                        }
+                    }
+                }
+            });
+        };
+
+        // === VİDEO YÜKLEME ===
+        function loadVideoFromUrl(url, broadcast = true) {
+            const ytId = extractYouTubeId(url);
+            if (ytId) {
+                state.activeMode = 'youtube';
+                state.currentVideoId = ytId;
+                ytWrapper.classList.remove('hidden');
+                nativePlayer.classList.add('hidden');
+                nativePlayer.pause();
+                if (state.ytReady && state.ytPlayer) {
+                    state.isRemoteAction = true;
+                    state.ytPlayer.loadVideoById(ytId);
+                    setTimeout(() => { state.isRemoteAction = false; }, 600);
+                }
+                setActiveTab('youtube');
+                if (broadcast) {
+                    addSystemMessage('Sen yeni bir YouTube videosu açtın.');
+                    sendData({ type: 'video', mode: 'youtube', url });
+                } else {
+                    addSystemMessage('Partnerin yeni bir YouTube videosu açtı.');
+                }
+            } else if (url.match(/\.(mp4|webm|ogg)(\?.*)?$/i)) {
+                state.activeMode = 'local';
+                ytWrapper.classList.add('hidden');
+                nativePlayer.classList.remove('hidden');
+                if (state.ytReady && state.ytPlayer) state.ytPlayer.pauseVideo();
+                nativePlayer.src = url;
+                nativePlayer.play().catch(() => {});
+                if (broadcast) {
+                    addSystemMessage('Sen yeni bir video bağlantısı yükledin.');
+                    sendData({ type: 'video', mode: 'url', url });
+                }
+            } else {
+                showToast('Geçerli bir YouTube veya MP4 video linki girin.', 'error');
+            }
+        }
+
+        // Yerel player olaylarını senkronize et
+        nativePlayer.addEventListener('play', () => {
+            if (state.isRemoteAction) return;
+            sendData({ type: 'sync', action: 'play', time: nativePlayer.currentTime });
+        });
+        nativePlayer.addEventListener('pause', () => {
+            if (state.isRemoteAction) return;
+            sendData({ type: 'sync', action: 'pause', time: nativePlayer.currentTime });
+        });
+        nativePlayer.addEventListener('seeked', () => {
+            if (state.isRemoteAction) return;
+            sendData({ type: 'sync', action: 'seek', time: nativePlayer.currentTime });
+        });
+
+        // === PEERJS (WEBRTC) ODA BAĞLANTISI ===
+        function updateConnectionUI(status) {
+            if (status === 'connected') {
+                statusDot.className = 'w-2 h-2 rounded-full bg-emerald-400';
+                statusText.textContent = 'Bağlı:';
+                presenceText.textContent = 'Sen ve Sevgilin odada (Canlı)';
+                presenceText.className = 'text-[11px] font-medium text-emerald-400 truncate';
+            } else if (status === 'waiting') {
+                statusDot.className = 'w-2 h-2 rounded-full bg-amber-400 status-pulse';
+                statusText.textContent = 'Hazır:';
+                presenceText.textContent = 'Partnerinin katılması bekleniyor...';
+                presenceText.className = 'text-[11px] font-medium text-amber-400 truncate';
+            } else {
+                statusDot.className = 'w-2 h-2 rounded-full bg-rose-400';
+                statusText.textContent = 'Hata:';
+                presenceText.textContent = 'Yeniden bağlanılıyor...';
+            }
+        }
+
+        function sanitizePeerId(code) {
+            return 'birlikte-izle-room-' + code.toUpperCase().replace(/[^A-Z0-9-]/g, '');
+        }
+
+        function initPeerRoom(code) {
+            if (state.peer) {
+                try { state.peer.destroy(); } catch (e) {}
+            }
+            state.roomCode = code.toUpperCase().trim() || 'CINE-2027';
+            roomCodeDisplay.textContent = state.roomCode;
+            updateConnectionUI('waiting');
+
+            const hostId = sanitizePeerId(state.roomCode);
+
+            // Önizleme (Canvas sandbox) WebSocket bağlantılarını engellediği için güvenli başlatma
+            if (typeof Peer === 'undefined') {
+                addSystemMessage(`${state.roomCode} odası yerel önizleme modunda hazır.`);
+                return;
+            }
+
+            try {
+                // Önce oda kurucusu (Host) olmayı dene
+                const hostPeer = new Peer(hostId);
+                state.peer = hostPeer;
+
+                hostPeer.on('open', () => {
+                    state.isHost = true;
+                    addSystemMessage(`${state.roomCode} odası kuruldu. Partnerinin katılması bekleniyor.`);
+                });
+
+                hostPeer.on('connection', (connection) => {
+                    setupDataConnection(connection);
+                });
+
+                hostPeer.on('call', (call) => {
+                    handleIncomingCall(call);
+                });
+
+                hostPeer.on('error', (err) => {
+                    // Eğer oda ID zaten alınmışsa, misafir (Client) olarak bağlan
+                    if (err.type === 'unavailable-id') {
+                        hostPeer.destroy();
+                        joinExistingRoom(hostId);
+                    } else if (err.name === 'SecurityError' || (err.message && err.message.includes('not allowed'))) {
+                        addSystemMessage(`${state.roomCode} odası önizleme modunda (Canlı bağlantı GitHub Pages'te aktif olur).`);
+                    } else {
+                        console.warn('PeerJS uyarı:', err);
+                    }
+                });
+            } catch (err) {
+                // Canvas / iframe sandbox WebSocket engelini yakala
+                console.info('WebSocket önizleme ortamında engellendi; yerel mod aktif.');
+                addSystemMessage(`${state.roomCode} odası önizleme modunda açıldı. Gerçek zamanlı bağlantı için dosyayı GitHub Pages'e yükleyin.`);
+            }
+        }
+
+        function joinExistingRoom(hostId) {
+            try {
+                const clientPeer = new Peer();
+                state.peer = clientPeer;
+                state.isHost = false;
+
+                clientPeer.on('open', () => {
+                    const conn = clientPeer.connect(hostId, { reliable: true });
+                    setupDataConnection(conn);
+                });
+
+                clientPeer.on('call', (call) => {
+                    handleIncomingCall(call);
+                });
+
+                clientPeer.on('error', (err) => {
+                    console.warn('Bağlantı hatası:', err);
+                    updateConnectionUI('error');
+                });
+            } catch (err) {
+                console.info('Misafir bağlantısı önizleme ortamında devre dışı.');
+                updateConnectionUI('waiting');
+            }
+        }
+
+        function handleIncomingData(data) {
+            if (!data || !data.type) return;
+
+            if (data.type === 'chat') {
+                addChatMessage(data.text, false);
+            } else if (data.type === 'system') {
+                addSystemMessage(data.text);
+            } else if (data.type === 'video') {
+                videoUrlInput.value = data.url;
+                loadVideoFromUrl(data.url, false);
+            } else if (data.type === 'sync') {
+                state.isRemoteAction = true;
+                if (state.activeMode === 'youtube' && state.ytReady && state.ytPlayer) {
+                    const diff = Math.abs(state.ytPlayer.getCurrentTime() - data.time);
+                    if (diff > 1.5) state.ytPlayer.seekTo(data.time, true);
+                    if (data.action === 'play') state.ytPlayer.playVideo();
+                    if (data.action === 'pause') state.ytPlayer.pauseVideo();
+                } else {
+                    const diff = Math.abs(nativePlayer.currentTime - data.time);
+                    if (diff > 1.5) nativePlayer.currentTime = data.time;
+                    if (data.action === 'play') nativePlayer.play().catch(() => {});
+                    if (data.action === 'pause') nativePlayer.pause();
+                }
+                setTimeout(() => { state.isRemoteAction = false; }, 500);
+            }
+        }
+
+        // === SESLİ / KAMERALI SOHBET ===
+        async function startMediaCall(withVideo = false) {
+            try {
+                if (state.localStream) {
+                    state.localStream.getTracks().forEach(t => t.stop());
+                }
+                state.localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: withVideo });
+                const bar = document.getElementById('media-streams-bar');
+                const localCam = document.getElementById('local-cam');
+                bar.classList.remove('hidden');
+                localCam.srcObject = state.localStream;
+
+                addSystemMessage(withVideo ? 'Sen kameralı sohbeti açtın.' : 'Sen sesli sohbeti açtın.');
+                sendData({ type: 'system', text: withVideo ? 'Partnerin kameralı sohbeti açtı.' : 'Partnerin sesli sohbeti açtı.' });
+
+                if (state.conn && state.conn.peer) {
+                    const call = state.peer.call(state.conn.peer, state.localStream);
+                    setupCallListeners(call);
+                }
+            } catch (err) {
+                showToast('Mikrofon/Kamera izni alınamadı.', 'error');
+            }
+        }
+
+        function handleIncomingCall(call) {
+            navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+                .then(stream => {
+                    call.answer(stream);
+                    setupCallListeners(call);
+                })
+                .catch(() => {
+                    call.answer();
+                    setupCallListeners(call);
+                });
+        }
+
+        function setupCallListeners(call) {
+            state.mediaCall = call;
+            call.on('stream', (remoteStream) => {
+                const bar = document.getElementById('media-streams-bar');
+                const remoteContainer = document.getElementById('remote-cam-container');
+                const remoteCam = document.getElementById('remote-cam');
+                bar.classList.remove('hidden');
+                remoteContainer.classList.remove('hidden');
+                remoteCam.srcObject = remoteStream;
+            });
+        }
+
+        // === SEKME / EKRAN PAYLAŞIMI ===
+        document.getElementById('share-screen-btn').addEventListener('click', async () => {
+            try {
+                const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+                state.activeMode = 'screen';
+                ytWrapper.classList.add('hidden');
+                nativePlayer.classList.remove('hidden');
+                if (state.ytReady && state.ytPlayer) state.ytPlayer.pauseVideo();
+                nativePlayer.srcObject = stream;
+                nativePlayer.play();
+                setActiveTab('screen');
+                addSystemMessage('Ekran / sekme paylaşımı başlatıldı.');
+
+                if (state.conn && state.conn.peer) {
+                    state.peer.call(state.conn.peer, stream);
+                }
+                stream.getVideoTracks()[0].onended = () => {
+                    addSystemMessage('Ekran paylaşımı sona erdi.');
+                };
+            } catch (err) {
+                showToast('Ekran paylaşımı iptal edildi.', 'info');
+            }
+        });
+
+        // === CİHAZDAN FİLM SEÇME ===
+        document.getElementById('local-file-input').addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            const fileURL = URL.createObjectURL(file);
+            state.activeMode = 'local';
+            ytWrapper.classList.add('hidden');
+            nativePlayer.classList.remove('hidden');
+            if (state.ytReady && state.ytPlayer) state.ytPlayer.pauseVideo();
+            nativePlayer.srcObject = null;
+            nativePlayer.src = fileURL;
+            nativePlayer.play().catch(() => {});
+            setActiveTab('local');
+            addSystemMessage(`Yerel video açıldı: ${file.name}`);
+            showToast('Video yüklendi. Partnerinle aynı dosyayı açarak senkronize izleyebilirsiniz.');
+        });
+
+        // === AKTİF SEKME STİLİ ===
+        function setActiveTab(tabName) {
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                const isActive = btn.dataset.tab === tabName;
+                if (isActive) {
+                    btn.className = 'tab-btn active flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all bg-gradient-to-r from-rose-500 to-pink-500 text-white shadow-lg shadow-rose-500/25 border border-rose-400/50 cursor-pointer';
+                } else {
+                    btn.className = 'tab-btn flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium transition-all bg-cinema-card text-slate-300 hover:text-white hover:bg-slate-800 border border-cinema-border/60 cursor-pointer';
+                }
+            });
+        }
+
+        // Demo Sinema Butonu
+        document.querySelector('[data-tab="demo"]').addEventListener('click', () => {
+            const demoUrl = 'https://youtu.be/ZDoLID8feBU?si=RJPZtX7MpAU9Det2';
+            videoUrlInput.value = demoUrl;
+            loadVideoFromUrl(demoUrl, true);
+            setActiveTab('demo');
+        });
+
+        // YouTube Link Formu
+        videoUrlForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            loadVideoFromUrl(videoUrlInput.value.trim(), true);
+        });
+
+        // Sohbet Gönder
+        chatForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            const text = chatInput.value.trim();
+            if (!text) return;
+            addChatMessage(text, true);
+            sendData({ type: 'chat', text });
+            chatInput.value = '';
+        });
+
+        // Sohbet Temizle
+        document.getElementById('clear-chat-btn').addEventListener('click', () => {
+            chatMessages.innerHTML = '';
+            addSystemMessage('Sohbet geçmişi temizlendi.');
+        });
+
+        // Sesli & Kamera Butonları
+        document.getElementById('voice-call-btn').addEventListener('click', () => startMediaCall(false));
+        document.getElementById('video-call-btn').addEventListener('click', () => startMediaCall(true));
+
+        // Sinema Modu
+        document.getElementById('cinema-mode-btn').addEventListener('click', () => {
+            document.body.classList.toggle('cinema-mode');
+        });
+
+        // Sohbet Aç/Kapa
+        document.getElementById('toggle-chat-btn').addEventListener('click', () => {
+            const panel = document.getElementById('chat-panel');
+            const grid = document.getElementById('main-grid');
+            if (panel.classList.contains('hidden')) {
+                panel.classList.remove('hidden');
+                grid.classList.add('lg:grid-cols-[1fr_360px]');
+            } else {
+                panel.classList.add('hidden');
+                grid.classList.remove('lg:grid-cols-[1fr_360px]');
+            }
+        });
+
+        // Tüm Sesi Aç/Kapat
+        document.getElementById('mute-all-btn').addEventListener('click', () => {
+            state.isMuted = !state.isMuted;
+            nativePlayer.muted = state.isMuted;
+            if (state.ytReady && state.ytPlayer) {
+                state.isMuted ? state.ytPlayer.mute() : state.ytPlayer.unMute();
+            }
+            const icon = document.getElementById('mute-icon');
+            icon.setAttribute('data-lucide', state.isMuted ? 'volume-x' : 'volume-2');
+            lucide.createIcons();
+            showToast(state.isMuted ? 'Ses kapatıldı' : 'Ses açıldı');
+        });
+
+        // Oda Kodunu Kopyala (Share Linki ile birlikte)
+        document.getElementById('copy-room-btn').addEventListener('click', () => {
+            const shareUrl = `${window.location.origin}${window.location.pathname}?room=${state.roomCode}`;
+            const temp = document.createElement('input');
+            document.body.appendChild(temp);
+            temp.value = shareUrl;
+            temp.select();
+            document.execCommand('copy');
+            document.body.removeChild(temp);
+            showToast(`Oda linki kopyalandı: ${state.roomCode}`, 'success');
+        });
+
+        // Oda Değiştir Modalı
+        document.getElementById('change-room-btn').addEventListener('click', () => {
+            modalRoomInput.value = state.roomCode;
+            roomModal.classList.remove('hidden');
+        });
+        document.getElementById('close-room-modal').addEventListener('click', () => {
+            roomModal.classList.add('hidden');
+        });
+        document.getElementById('create-random-room-btn').addEventListener('click', () => {
+            modalRoomInput.value = 'CINE-' + Math.floor(1000 + Math.random() * 9000);
+        });
+        document.getElementById('join-room-confirm-btn').addEventListener('click', () => {
+            const newCode = modalRoomInput.value.trim().toUpperCase();
+            if (!newCode) return;
+            roomModal.classList.add('hidden');
+            const newUrl = `${window.location.pathname}?room=${encodeURIComponent(newCode)}`;
+            window.history.replaceState({}, '', newUrl);
+            initPeerRoom(newCode);
+        });
+
+        // === SAYFA AÇILIŞINDA BAŞLAT ===
+        addSystemMessage(`${state.roomCode} odasına hoş geldiniz. Videoyu başlattığınızda her iki ekranda da aynı anda oynar.`);
+        initPeerRoom(state.roomCode);
+    </script>
+</body>
+</html>
