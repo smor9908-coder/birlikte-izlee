@@ -210,7 +210,7 @@
                     
                     <!-- YouTube Player Container -->
                     <div id="yt-player-wrapper" class="w-full h-full">
-                        <iframe id="yt-iframe" class="w-full h-full" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+                        <iframe id="yt-iframe" class="w-full h-full" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen referrerpolicy="no-referrer-when-downgrade"></iframe>
                     </div>
 
                     <!-- Yerel Video / Sekme Paylaşımı Player -->
@@ -336,9 +336,6 @@
     <!-- BİLDİRİM TOAST KUTUSU (alert yerine) -->
     <div id="toast-container" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
-    <!-- YouTube IFrame API -->
-    <script src="https://www.youtube.com/iframe_api"></script>
-
     <script>
         // İkonları başlat
         lucide.createIcons();
@@ -433,21 +430,28 @@
         function setYouTubeIframe(videoId) {
             const iframe = document.getElementById('yt-iframe');
             if (!iframe) return;
-            iframe.src = `https://www.youtube.com/embed/${videoId}?autoplay=0&rel=0&modestbranding=1&playsinline=1&enablejsapi=1`;
+            const originParam = (window.location.origin && window.location.origin !== 'null')
+                ? `&origin=${encodeURIComponent(window.location.origin)}`
+                : '';
+            iframe.setAttribute('referrerpolicy', 'strict-origin-when-cross-origin');
+            iframe.src = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=0&rel=0&modestbranding=1&playsinline=1${originParam}`;
         }
-
-        window.onYouTubeIframeAPIReady = function() {
-            // Doğrudan iframe kullanıldığı için Hata 153 oluşmaz
-            state.ytReady = true;
-            setYouTubeIframe(state.currentVideoId);
-        };
 
         // Sayfa açılışında iframe'i hemen yükle
         setYouTubeIframe(state.currentVideoId);
 
         // === VİDEO YÜKLEME ===
         function loadVideoFromUrl(url, broadcast = true) {
-            const ytId = extractYouTubeId(url);
+            const trimmed = (url || '').trim();
+            if (!trimmed) return;
+
+            // Eğer kullanıcı doğrudan <iframe src="..."> kodu yapıştırdıysa src'yi çıkar
+            const iframeSrcMatch = trimmed.match(/src=["']([^"']+)["']/i);
+            const targetUrl = iframeSrcMatch ? iframeSrcMatch[1] : trimmed;
+
+            const ytId = extractYouTubeId(targetUrl);
+            const iframe = document.getElementById('yt-iframe');
+
             if (ytId) {
                 state.activeMode = 'youtube';
                 state.currentVideoId = ytId;
@@ -458,24 +462,38 @@
                 setActiveTab('youtube');
                 if (broadcast) {
                     addSystemMessage('Sen yeni bir YouTube videosu açtın.');
-                    sendData({ type: 'video', mode: 'youtube', url });
+                    sendData({ type: 'video', mode: 'youtube', url: targetUrl });
                 } else {
-                    addSystemMessage('Partnerin yeni bir YouTube videosu açtı.');
+                    addSystemMessage('Arkadaşın yeni bir YouTube videosu açtı.');
                 }
-            } else if (url.match(/\.(mp4|webm|ogg)(\?.*)?$/i)) {
+            } else if (targetUrl.match(/\.(mp4|webm|ogg)(\?.*)?$/i)) {
                 state.activeMode = 'local';
                 ytWrapper.classList.add('hidden');
                 nativePlayer.classList.remove('hidden');
-                const iframe = document.getElementById('yt-iframe');
                 if (iframe) iframe.src = '';
-                nativePlayer.src = url;
+                nativePlayer.src = targetUrl;
                 nativePlayer.play().catch(() => {});
                 if (broadcast) {
                     addSystemMessage('Sen yeni bir video bağlantısı yükledin.');
-                    sendData({ type: 'video', mode: 'url', url });
+                    sendData({ type: 'video', mode: 'url', url: targetUrl });
                 }
+            } else if (targetUrl.startsWith('http://') || targetUrl.startsWith('https://')) {
+                // Genel film / dizi sitesi veya embed linki
+                state.activeMode = 'embed';
+                ytWrapper.classList.remove('hidden');
+                nativePlayer.classList.add('hidden');
+                nativePlayer.pause();
+                if (iframe) {
+                    iframe.setAttribute('referrerpolicy', 'no-referrer');
+                    iframe.src = targetUrl;
+                }
+                if (broadcast) {
+                    addSystemMessage('Yeni bir film/video bağlantısı yüklendi.');
+                    sendData({ type: 'video', mode: 'embed', url: targetUrl });
+                }
+                showToast('Site bağlantısı yüklendi. Açılmazsa "Sekme Paylaş" kullanabilirsin.', 'info');
             } else {
-                showToast('Geçerli bir YouTube veya MP4 video linki girin.', 'error');
+                showToast('Geçerli bir YouTube, MP4 veya film sitesi linki girin.', 'error');
             }
         }
 
